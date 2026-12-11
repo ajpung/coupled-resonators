@@ -38,7 +38,7 @@ w_min = 0.25e-6;   w_max = 2.25e-6;  Nw = 15;     # RSRR width sweep  (x directi
 h_ref = 2.57e-6;                     # reference run: RSRR of the RSRR period sweep (= LSRR, paper Table 1)
 w_ref = 1.08e-6;
 
-resume_sweep = 0;                          # 1 = reload rsrr_size_sweep.mat and skip the runs already done
+resume_sweep = 1;                          # 1 = reload rsrr_size_sweep.mat and skip the runs already done
 
 include_lsrr = 0;                    # single-RSRR case: RSRR only (LSRR and PSRR kept in the code, switched off)
 include_rsrr = 1;
@@ -139,6 +139,7 @@ if (resume_sweep == 1) {
 # ---------------------------------------
 #                SWEEP LOOP
 # ---------------------------------------
+n_new = 0;                                 # runs actually simulated in this session (sets the backup cadence)
 for (k = 1:NN + 1) {
     m = order(k);
     if (m == 0) {
@@ -563,11 +564,15 @@ for (k = 1:NN + 1) {
         }
     }
 
-    # Save after every run so a crash or a stopped sweep keeps everything done so far
-    matlabsave("rsrr_size_sweep.mat", f_THz, h_vec, w_vec, R_all, T_all, A_all, valid, Amax_map, ref_R, ref_T, ref_A, ref_done, h_ref, w_ref);
-    # Every 10th run also keep a second copy, in case a power cut or restart hits while the main file is being written
-    if (k - 10*floor(k/10) == 0) {
-        matlabsave("rsrr_size_sweep_backup.mat", f_THz, h_vec, w_vec, R_all, T_all, A_all, valid, Amax_map, ref_R, ref_T, ref_A, ref_done, h_ref, w_ref);
+    # Save after every run so a crash or a stopped sweep keeps everything done so far. Skipped cells change
+    # nothing, so they are not saved: a burst of back-to-back saves on resume can hit Dropbox's file lock.
+    if (ok == 1) {
+        n_new = n_new + 1;
+        matlabsave("rsrr_size_sweep.mat", f_THz, h_vec, w_vec, R_all, T_all, A_all, valid, Amax_map, ref_R, ref_T, ref_A, ref_done, h_ref, w_ref);
+        # Every 10th run also keep a second copy, in case a power cut or restart hits while the main file is being written
+        if (n_new - 10*floor(n_new/10) == 0) {
+            matlabsave("rsrr_size_sweep_backup.mat", f_THz, h_vec, w_vec, R_all, T_all, A_all, valid, Amax_map, ref_R, ref_T, ref_A, ref_done, h_ref, w_ref);
+        }
     }
 }
 

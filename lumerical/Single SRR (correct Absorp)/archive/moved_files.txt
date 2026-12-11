@@ -89,3 +89,4 @@ PSRR\Abs vs Freq., X- and Y-Period\vsrr_lsrr_sweep_p8.log -> archive/PSRR\Abs vs
 PSRR\Abs vs Freq., X- and Y-Period\vsrr_lsrr_sweep_p9.log -> archive/PSRR\Abs vs Freq., X- and Y-Period/vsrr_lsrr_sweep_p9.log
 PSRR\Abs vs Freq., X- and Y-Period\vsrr_period_sweep_p0.log -> archive/PSRR\Abs vs Freq., X- and Y-Period/vsrr_period_sweep_p0.log
 PSRR\Abs vs Freq., X- and Y-Period\vsrr_fdtd_p0.log -> archive/PSRR\Abs vs Freq., X- and Y-Period/vsrr_fdtd_p0.log
+RSRR/Abs vs Freq., RSRR height and width/rsrr_size_sweep.mat -> copied (not moved) to archive/RSRR/Abs vs Freq., RSRR height and width/rsrr_size_sweep_153runs_before_resume.mat before resuming after the 2026-12-09 restart
