@@ -1,0 +1,612 @@
+# =====================================================================
+# RSRR fields and surface currents at the ~49.6 THz absorption peak
+# One cell of the RSRR period sweep (rsrr_corrAbs_PeriodSweep.lsf): Px = Py = 2.3 um, RSRR only (2.57 x 1.08 um,
+# same as the LSRR), E along y, Au_Olmon_IR gold, same mesh. The LSRR and PSRR are defined but switched off.
+# In the period sweep this peak moves with Px (2.3 -> 49.6, 2.5 -> 47.2, 2.7 -> 45.0, 2.9 -> 43.0 THz) but not with Py,
+# so it looks like a lattice / guided-mode resonance set by the x-period rather than an RSRR (gap) resonance.
+# The monitors here show where that mode lives and what currents it drives on the RSRR:
+#   H_front / H_back  just in front of / behind the RSRR film -> sheet current K = n x (H_front - H_back), n = -y
+#   E_mid             x-z plane through the middle of the gold film (the RSRR plane)
+#   E_xz              x-z plane through the cell centre (y = 0): fields in the trench and the Si floor along x
+#   E_yz              y-z plane through the cell centre (x = 0): back wall + RSRR, Si floor and front wall in section
+# Results are saved to rsrr_fields.mat.   Plot afterwards:  python plot_rsrr_fields.py rsrr_fields.mat
+#
+# BEFORE RUNNING: the gold material "Au_Olmon_IR" must already exist in the open project
+# (open rsrr_period_sweep.fsp from the RSRR period-sweep folder first).
+# To run on GPU: pick the GPU resource in the toolbar before running.
+# =====================================================================
+clear;
+closeall;
+cd(filedirectory(currentscriptname));   # save results next to this script, not in Lumerical's last folder
+?"Saving results to: " + pwd;
+switchtolayout;                         # an opened or finished project starts in analysis mode
+deleteall;
+
+# ---------------------------------------
+#             USER SETTINGS
+# ---------------------------------------
+f_min_THz  = 10;
+f_max_THz  = 50;
+n_points   = 201;                    # uniform in frequency -> 0.2 THz steps
+lambda_min = c/(f_max_THz*1e12);     # 6.0 um
+lambda_max = c/(f_min_THz*1e12);     # 30.0 um
+
+Px = 2.30e-6;                        # periods: the RSRR period sweep's baseline cell, where the peak is A = 0.86 at 49.6 THz
+Py = 2.30e-6;
+
+# Current and field monitors record only a narrow band around the peak (keeps the data small, 0.1 THz steps)
+f_band_min_THz = 48.0;
+f_band_max_THz = 50.0;
+n_points_band  = 21;
+f_current_THz  = 0;                  # frequency for the plots (THz); 0 = the absorption peak inside the band
+mask_to_metal  = 1;                  # 1 = zero K outside the gold pattern in the plots
+
+include_lsrr = 0;                    # single-RSRR case: RSRR only
+include_rsrr = 1;
+include_psrr = 0;
+
+pol_angle = 90;                      # source polarization: 90 = E along y (all other sweeps), 0 = E along x (across the RSRR gap)
+
+gold_name = "Au_Olmon_IR";           # imported material (see top of file)
+si_name   = "Si (Silicon) - Palik";
+
+d_srr     = 10e-9;                   # mesh step around the SRRs (m)
+d_cell    = 40e-9;                   # mesh step elsewhere in the cell (m)
+sim_time  = 3e-12;                   # max simulation time (s); auto-shutoff usually ends it sooner
+air_above = 3.5e-6;                  # air between wall tops and the z-max PML (m)
+
+# ---------------------------------------
+#        FIXED GEOMETRY (not swept)
+# ---------------------------------------
+floor_si = 1.00e-6;   # Si floor thickness
+floor_au = 0.50e-6;   # Au sub thickness
+wall_h   = 2.90e-6;   # Wall height
+wall_t   = 0.16e-6;   # Wall thickness (total; each wall here is half, neighbors complete it)
+
+# LSRR (paper Table 1)
+lsrr_t     = 0.05e-6;
+lsrr_w     = 1.08e-6;
+lsrr_h     = 2.57e-6;
+lsrr_g     = 0.088e-6;
+lsrr_arm_w = 0.10e-6;
+
+# RSRR: same dimensions as the LSRR, on the back wall in the x-z plane
+rsrr_t     = lsrr_t;       # film thickness (along y)
+rsrr_w     = lsrr_w;       # width (along x)
+rsrr_h     = lsrr_h;       # height (along z)
+rsrr_g     = lsrr_g;       # gap in the bottom arm (along x, centred on x = 0)
+rsrr_arm_w = lsrr_arm_w;   # arm width
+
+# PSRR (same values as in vsrr_fdtd.lsf)
+psrr_t     = 0.05e-6;
+psrr_w     = 1.7e-6;
+psrr_h     = 1.7e-6;
+psrr_g     = 0.1e-6;
+psrr_arm_w = 0.1e-6;
+
+# Key z-levels (independent of the periods)
+z_au_top   = -wall_h/2 - floor_si;
+z_fdtd_min = z_au_top - floor_au/2;
+z_wall_top =  wall_h/2;
+z_fdtd_max = z_wall_top + air_above;
+z_source   = z_wall_top + 1.0e-6;
+z_rmon     = z_wall_top + 1.5e-6;
+
+switchtolayout;
+deleteall;
+
+# SI FLOOR
+addrect;
+set("name", "si_floor");
+set("x", 0);
+set("y", 0);
+set("x span", Px);
+set("y span", Py);
+set("z min", -wall_h/2 - floor_si);
+set("z max", -wall_h/2);
+set("material", si_name);
+
+# AU FLOOR (extends through the z-min PML)
+addrect;
+set("name", "au_substrate");
+set("x", 0);
+set("y", 0);
+set("x span", Px);
+set("y span", Py);
+set("z min", z_fdtd_min - 1e-6);
+set("z max", z_au_top);
+set("material", gold_name);
+
+# LEFT WALL
+addrect;
+set("name", "cell_wall_left");
+set("x min", -Px/2);
+set("x max", -Px/2 + wall_t/2);
+set("y min", -Py/2);
+set("y max",  Py/2);
+set("z min", -wall_h/2);
+set("z max",  wall_h/2);
+set("material", si_name);
+set("override color opacity from material database", 1);
+set("alpha", 0.4);
+
+# RIGHT WALL
+addrect;
+set("name", "cell_wall_right");
+set("x min", Px/2 - wall_t/2);
+set("x max", Px/2);
+set("y min", -Py/2);
+set("y max",  Py/2);
+set("z min", -wall_h/2);
+set("z max",  wall_h/2);
+set("material", si_name);
+set("override color opacity from material database", 1);
+set("alpha", 0.4);
+
+# BACK WALL
+addrect;
+set("name", "cell_wall_back");
+set("x min", -Px/2 + wall_t/2);
+set("x max",  Px/2 - wall_t/2);
+set("y min",  Py/2 - wall_t/2);
+set("y max",  Py/2);
+set("z min", -wall_h/2);
+set("z max",  wall_h/2);
+set("material", si_name);
+set("override color opacity from material database", 1);
+set("alpha", 0.4);
+
+# FRONT WALL
+addrect;
+set("name", "cell_wall_front");
+set("x min", -Px/2 + wall_t/2);
+set("x max",  Px/2 - wall_t/2);
+set("y min", -Py/2);
+set("y max", -Py/2 + wall_t/2);
+set("z min", -wall_h/2);
+set("z max",  wall_h/2);
+set("material", si_name);
+set("override color opacity from material database", 1);
+set("alpha", 0.4);
+
+# ------------------ LSRR (vertical, on the left wall) ------------------
+if (include_lsrr == 1) {
+    addrect;
+    set("name", "lsrr_top");
+    set("x min", -Px/2 + wall_t/2);
+    set("x max", -Px/2 + wall_t/2 + lsrr_t);
+    set("y min", -lsrr_w/2);
+    set("y max",  lsrr_w/2);
+    set("z min",  lsrr_h/2 - lsrr_arm_w);
+    set("z max",  lsrr_h/2);
+    set("material", gold_name);
+
+    addrect;
+    set("name", "lsrr_leftarm");
+    set("x min", -Px/2 + wall_t/2);
+    set("x max", -Px/2 + wall_t/2 + lsrr_t);
+    set("y min", -lsrr_w/2);
+    set("y max", -lsrr_w/2 + lsrr_arm_w);
+    set("z min", -lsrr_h/2);
+    set("z max",  lsrr_h/2 - lsrr_arm_w);
+    set("material", gold_name);
+
+    addrect;
+    set("name", "lsrr_rightarm");
+    set("x min", -Px/2 + wall_t/2);
+    set("x max", -Px/2 + wall_t/2 + lsrr_t);
+    set("y min",  lsrr_w/2 - lsrr_arm_w);
+    set("y max",  lsrr_w/2);
+    set("z min", -lsrr_h/2);
+    set("z max",  lsrr_h/2 - lsrr_arm_w);
+    set("material", gold_name);
+
+    addrect;
+    set("name", "lsrr_leftbottom");
+    set("x min", -Px/2 + wall_t/2);
+    set("x max", -Px/2 + wall_t/2 + lsrr_t);
+    set("y min", -lsrr_w/2 + lsrr_arm_w);
+    set("y max", -lsrr_g/2);
+    set("z min", -lsrr_h/2);
+    set("z max", -lsrr_h/2 + lsrr_arm_w);
+    set("material", gold_name);
+
+    addrect;
+    set("name", "lsrr_rightbottom");
+    set("x min", -Px/2 + wall_t/2);
+    set("x max", -Px/2 + wall_t/2 + lsrr_t);
+    set("y min",  lsrr_g/2);
+    set("y max",  lsrr_w/2 - lsrr_arm_w);
+    set("z min", -lsrr_h/2);
+    set("z max", -lsrr_h/2 + lsrr_arm_w);
+    set("material", gold_name);
+}
+
+# ------------------ PSRR (planar, on the Si floor) ------------------
+if (include_psrr == 1) {
+    addrect;
+    set("name", "psrr_floor_toparm");
+    set("x min",  psrr_h/2 - psrr_arm_w);
+    set("x max",  psrr_h/2);
+    set("y min", -psrr_w/2);
+    set("y max",  psrr_w/2);
+    set("z min", -wall_h/2);
+    set("z max", -wall_h/2 + psrr_t);
+    set("material", gold_name);
+
+    addrect;
+    set("name", "psrr_floor_leftarm");
+    set("x min", -psrr_h/2);
+    set("x max",  psrr_h/2 - psrr_arm_w);
+    set("y min",  psrr_w/2 - psrr_arm_w);
+    set("y max",  psrr_w/2);
+    set("z min", -wall_h/2);
+    set("z max", -wall_h/2 + psrr_t);
+    set("material", gold_name);
+
+    addrect;
+    set("name", "psrr_floor_rightarm");
+    set("x min", -psrr_h/2);
+    set("x max",  psrr_h/2 - psrr_arm_w);
+    set("y min", -psrr_w/2);
+    set("y max", -psrr_w/2 + psrr_arm_w);
+    set("z min", -wall_h/2);
+    set("z max", -wall_h/2 + psrr_t);
+    set("material", gold_name);
+
+    addrect;
+    set("name", "psrr_floor_leftbottom");
+    set("x min", -psrr_h/2);
+    set("x max", -psrr_h/2 + psrr_arm_w);
+    set("y min",  psrr_g/2);
+    set("y max",  psrr_w/2 - psrr_arm_w);
+    set("z min", -wall_h/2);
+    set("z max", -wall_h/2 + psrr_t);
+    set("material", gold_name);
+
+    addrect;
+    set("name", "psrr_floor_rightbottom");
+    set("x min", -psrr_h/2);
+    set("x max", -psrr_h/2 + psrr_arm_w);
+    set("y min", -psrr_w/2 + psrr_arm_w);
+    set("y max", -psrr_g/2);
+    set("z min", -wall_h/2);
+    set("z max", -wall_h/2 + psrr_t);
+    set("material", gold_name);
+}
+
+# ------------------ RSRR (vertical, on the back wall, x-z plane) ------------------
+if (include_rsrr == 1) {
+    addrect;
+    set("name", "rsrr_top");
+    set("x min", -rsrr_w/2);
+    set("x max",  rsrr_w/2);
+    set("y min",  Py/2 - wall_t/2 - rsrr_t);
+    set("y max",  Py/2 - wall_t/2);
+    set("z min",  rsrr_h/2 - rsrr_arm_w);
+    set("z max",  rsrr_h/2);
+    set("material", gold_name);
+
+    addrect;
+    set("name", "rsrr_leftarm");
+    set("x min", -rsrr_w/2);
+    set("x max", -rsrr_w/2 + rsrr_arm_w);
+    set("y min",  Py/2 - wall_t/2 - rsrr_t);
+    set("y max",  Py/2 - wall_t/2);
+    set("z min", -rsrr_h/2);
+    set("z max",  rsrr_h/2 - rsrr_arm_w);
+    set("material", gold_name);
+
+    addrect;
+    set("name", "rsrr_rightarm");
+    set("x min",  rsrr_w/2 - rsrr_arm_w);
+    set("x max",  rsrr_w/2);
+    set("y min",  Py/2 - wall_t/2 - rsrr_t);
+    set("y max",  Py/2 - wall_t/2);
+    set("z min", -rsrr_h/2);
+    set("z max",  rsrr_h/2 - rsrr_arm_w);
+    set("material", gold_name);
+
+    addrect;
+    set("name", "rsrr_rightbottom");
+    set("x min",  rsrr_g/2);
+    set("x max",  rsrr_w/2 - rsrr_arm_w);
+    set("y min",  Py/2 - wall_t/2 - rsrr_t);
+    set("y max",  Py/2 - wall_t/2);
+    set("z min", -rsrr_h/2);
+    set("z max", -rsrr_h/2 + rsrr_arm_w);
+    set("material", gold_name);
+
+    addrect;
+    set("name", "rsrr_leftbottom");
+    set("x min", -rsrr_w/2 + rsrr_arm_w);
+    set("x max", -rsrr_g/2);
+    set("y min",  Py/2 - wall_t/2 - rsrr_t);
+    set("y max",  Py/2 - wall_t/2);
+    set("z min", -rsrr_h/2);
+    set("z max", -rsrr_h/2 + rsrr_arm_w);
+    set("material", gold_name);
+}
+
+# ------------------ FDTD REGION + BCs ------------------
+addfdtd;
+set("dimension", "3D");
+set("x", 0);
+set("x span", Px);
+set("y", 0);
+set("y span", Py);
+set("z min", z_fdtd_min);
+set("z max", z_fdtd_max);
+set("x min bc", "Periodic");
+set("y min bc", "Periodic");
+set("z min bc", "PML");
+set("z max bc", "PML");
+set("simulation time", sim_time);
+set("mesh type", "auto non-uniform");
+set("mesh accuracy", 3);
+
+# ------------------ MESH OVERRIDES ------------------
+addmesh;
+set("name", "mesh_cell");
+set("x", 0);
+set("x span", Px);
+set("y", 0);
+set("y span", Py);
+set("z min", z_fdtd_min);
+set("z max", z_wall_top + 0.2e-6);
+set("override x mesh", 1);
+set("dx", d_cell);
+set("override y mesh", 1);
+set("dy", d_cell);
+set("override z mesh", 1);
+set("dz", d_cell);
+
+if (include_lsrr == 1) {
+    addmesh;
+    set("name", "mesh_lsrr");
+    set("x min", -Px/2);
+    set("x max", -Px/2 + wall_t/2 + lsrr_t + 0.15e-6);
+    set("y", 0);
+    set("y span", lsrr_w + 0.3e-6);
+    set("z", 0);
+    set("z span", lsrr_h + 0.3e-6);
+    set("override x mesh", 1);
+    set("dx", d_srr);
+    set("override y mesh", 1);
+    set("dy", d_srr);
+    set("override z mesh", 1);
+    set("dz", d_srr);
+}
+
+if (include_rsrr == 1) {
+    addmesh;
+    set("name", "mesh_rsrr");
+    set("x", 0);
+    set("x span", rsrr_w + 0.3e-6);
+    set("y min",  Py/2 - wall_t/2 - rsrr_t - 0.15e-6);
+    set("y max",  Py/2);
+    set("z", 0);
+    set("z span", rsrr_h + 0.3e-6);
+    set("override x mesh", 1);
+    set("dx", d_srr);
+    set("override y mesh", 1);
+    set("dy", d_srr);
+    set("override z mesh", 1);
+    set("dz", d_srr);
+}
+
+if (include_psrr == 1) {
+    addmesh;
+    set("name", "mesh_psrr");
+    set("x", 0);
+    set("x span", psrr_h + 0.3e-6);
+    set("y", 0);
+    set("y span", psrr_w + 0.3e-6);
+    set("z min", -wall_h/2 - 0.1e-6);
+    set("z max", -wall_h/2 + psrr_t + 0.1e-6);
+    set("override x mesh", 1);
+    set("dx", d_srr);
+    set("override y mesh", 1);
+    set("dy", d_srr);
+    set("override z mesh", 1);
+    set("dz", d_srr);
+}
+
+# ------------------ SOURCE ------------------
+setglobalsource("set wavelength", 1);
+setglobalsource("wavelength start", lambda_min);
+setglobalsource("wavelength stop",  lambda_max);
+
+setglobalmonitor("use source limits", 1);
+setglobalmonitor("use wavelength spacing", 0);     # uniform in frequency
+setglobalmonitor("frequency points", n_points);
+
+addplane;
+set("name", "source");
+set("injection axis", "z");
+set("direction", "Backward");
+set("polarization angle", pol_angle); # 90: E along y (LSRR/PSRR gap), 0: E along x (RSRR gap)
+set("x", 0);
+set("x span", Px);
+set("y", 0);
+set("y span", Py);
+set("z", z_source);
+
+# ------------------ MONITORS (R and T only) ------------------
+addpower;
+set("name", "R_mon");
+set("monitor type", "2D Z-normal");
+set("x", 0);
+set("x span", Px);
+set("y", 0);
+set("y span", Py);
+set("z", z_rmon);
+
+addpower;
+set("name", "T_mon");
+set("monitor type", "2D Z-normal");
+set("x", 0);
+set("x span", Px);
+set("y", 0);
+set("y span", Py);
+set("z", z_au_top - 0.1e-6);
+
+
+# ------------------ CURRENT AND FIELD MONITORS (narrow band around the peak) ------------------
+y_face  = Py/2 - wall_t/2;                  # back-wall face; the RSRR film spans y_face - rsrr_t .. y_face
+y_front = y_face - rsrr_t - 15e-9;          # 15 nm in front of the film (air side)
+y_back  = y_face + 15e-9;                   # 15 nm into the wall behind the film
+z_lo    = z_au_top - 0.1e-6;                # cross-sections run from just inside the gold floor ...
+z_hi    = z_wall_top + 0.5e-6;              # ... to above the wall tops
+
+# H just in front of the RSRR film (air side)
+addprofile;
+set("name", "H_front");
+set("monitor type", "2D Y-normal");
+set("override global monitor settings", 1);
+set("use source limits", 0);
+set("use wavelength spacing", 0);
+set("minimum frequency", f_band_min_THz*1e12);
+set("maximum frequency", f_band_max_THz*1e12);
+set("frequency points", n_points_band);
+set("x", 0);  set("x span", rsrr_w + 0.2e-6);
+set("y", y_front);
+set("z", 0);  set("z span", rsrr_h + 0.2e-6);
+
+# H just behind the RSRR film (inside the wall); same x/z spans so both share a grid
+addprofile;
+set("name", "H_back");
+set("monitor type", "2D Y-normal");
+set("override global monitor settings", 1);
+set("use source limits", 0);
+set("use wavelength spacing", 0);
+set("minimum frequency", f_band_min_THz*1e12);
+set("maximum frequency", f_band_max_THz*1e12);
+set("frequency points", n_points_band);
+set("x", 0);  set("x span", rsrr_w + 0.2e-6);
+set("y", y_back);
+set("z", 0);  set("z span", rsrr_h + 0.2e-6);
+
+# E in the RSRR plane (middle of the film), across the whole cell width
+addprofile;
+set("name", "E_mid");
+set("monitor type", "2D Y-normal");
+set("override global monitor settings", 1);
+set("use source limits", 0);
+set("use wavelength spacing", 0);
+set("minimum frequency", f_band_min_THz*1e12);
+set("maximum frequency", f_band_max_THz*1e12);
+set("frequency points", n_points_band);
+set("x", 0);  set("x span", Px);
+set("y", y_face - rsrr_t/2);
+set("z", 0);  set("z span", rsrr_h + 0.4e-6);
+
+# E in an x-z section through the cell centre: trench and Si floor along x
+addprofile;
+set("name", "E_xz");
+set("monitor type", "2D Y-normal");
+set("override global monitor settings", 1);
+set("use source limits", 0);
+set("use wavelength spacing", 0);
+set("minimum frequency", f_band_min_THz*1e12);
+set("maximum frequency", f_band_max_THz*1e12);
+set("frequency points", n_points_band);
+set("x", 0);  set("x span", Px);
+set("y", 0);
+set("z min", z_lo);  set("z max", z_hi);
+
+# E in a y-z section through the cell centre: back wall + RSRR, floor, front wall
+addprofile;
+set("name", "E_yz");
+set("monitor type", "2D X-normal");
+set("override global monitor settings", 1);
+set("use source limits", 0);
+set("use wavelength spacing", 0);
+set("minimum frequency", f_band_min_THz*1e12);
+set("maximum frequency", f_band_max_THz*1e12);
+set("frequency points", n_points_band);
+set("x", 0);
+set("y", 0);  set("y span", Py);
+set("z min", z_lo);  set("z max", z_hi);
+
+# ------------------ RUN ------------------
+save("rsrr_fields");
+run;
+
+# ------------------ SPECTRUM ------------------
+f = getdata("R_mon", "f");
+f_THz = f/1e12;
+R = abs(transmission("R_mon"));            # monitor is behind the source -> negative
+T = abs(transmission("T_mon"));
+A = 1 - R - T;
+plot(f_THz, R, T, A, "Frequency (THz)", "Fraction", "RSRR alone, E along y (Px = Py = 2.3 um)");
+legend("R", "T", "A");
+
+# Frequency for the maps: the absorption peak inside the monitor band, unless f_current_THz is set
+inband = find((f_THz >= f_band_min_THz) * (f_THz <= f_band_max_THz));
+A_band = A(inband);
+f_peak_THz = f_THz(inband(find(A_band, max(A_band))));
+f_peak_THz = f_peak_THz(1);
+f_target = f_peak_THz;
+if (f_current_THz > 0) { f_target = f_current_THz; }
+fm = getdata("H_front", "f");
+df = abs(fm - f_target*1e12);
+kf = find(df, min(df));
+kf = kf(1);
+f_used_THz = fm(kf)/1e12;
+?"Absorption peak in " + num2str(f_band_min_THz) + "-" + num2str(f_band_max_THz) + " THz: A = " + num2str(max(A_band)) + " at " + num2str(f_peak_THz) + " THz; maps at " + num2str(f_used_THz) + " THz";
+tag = " @ " + num2str(f_used_THz) + " THz";
+
+# ------------------ SURFACE CURRENT ON THE RSRR ------------------
+# n points from the wall (back) to the air (front): n = -y, so K = n x dH gives Kx = -(Hz_f - Hz_b), Kz = (Hx_f - Hx_b)
+x_m = getdata("H_front", "x");
+z_m = getdata("H_front", "z");
+Hx_f = pinch(pinch(getdata("H_front", "Hx"), 4, kf));
+Hz_f = pinch(pinch(getdata("H_front", "Hz"), 4, kf));
+Hx_b = pinch(pinch(getdata("H_back",  "Hx"), 4, kf));
+Hz_b = pinch(pinch(getdata("H_back",  "Hz"), 4, kf));
+Kx = -(Hz_f - Hz_b);
+Kz =  (Hx_f - Hx_b);
+
+if (mask_to_metal == 1) {
+    X = meshgridx(x_m, z_m);
+    Z = meshgridy(x_m, z_m);
+    pad = 20e-9;
+    m_top   = (abs(X) <= rsrr_w/2 + pad) * (Z >= rsrr_h/2 - rsrr_arm_w - pad) * (Z <= rsrr_h/2 + pad);
+    m_left  = (X >= -rsrr_w/2 - pad) * (X <= -rsrr_w/2 + rsrr_arm_w + pad) * (Z >= -rsrr_h/2 - pad) * (Z <= rsrr_h/2);
+    m_right = (X >=  rsrr_w/2 - rsrr_arm_w - pad) * (X <=  rsrr_w/2 + pad) * (Z >= -rsrr_h/2 - pad) * (Z <= rsrr_h/2);
+    m_bot   = (abs(X) >= rsrr_g/2 - pad) * (abs(X) <= rsrr_w/2 + pad) * (Z >= -rsrr_h/2 - pad) * (Z <= -rsrr_h/2 + rsrr_arm_w + pad);
+    mask = ((m_top + m_left + m_right + m_bot) > 0);
+    Kx = Kx * mask;
+    Kz = Kz * mask;
+}
+Kmag = sqrt(abs(Kx)^2 + abs(Kz)^2);
+
+image(x_m*1e6, z_m*1e6, Kmag,     "x (um)", "z (um)", "RSRR surface current |K|" + tag);
+image(x_m*1e6, z_m*1e6, real(Kz), "x (um)", "z (um)", "Re(Kz): vertical current (legs)" + tag);
+image(x_m*1e6, z_m*1e6, real(Kx), "x (um)", "z (um)", "Re(Kx): horizontal current (arms)" + tag);
+
+# ------------------ ELECTRIC FIELDS ------------------
+xE = getdata("E_mid", "x");
+zE = getdata("E_mid", "z");
+Emid = sqrt(abs(pinch(pinch(getdata("E_mid", "Ex"), 4, kf)))^2 + abs(pinch(pinch(getdata("E_mid", "Ey"), 4, kf)))^2 + abs(pinch(pinch(getdata("E_mid", "Ez"), 4, kf)))^2);
+image(xE*1e6, zE*1e6, Emid, "x (um)", "z (um)", "|E| in the RSRR plane" + tag);
+
+x_xz = getdata("E_xz", "x");
+z_xz = getdata("E_xz", "z");
+Ex_xz = pinch(pinch(getdata("E_xz", "Ex"), 4, kf));
+Ey_xz = pinch(pinch(getdata("E_xz", "Ey"), 4, kf));
+Ez_xz = pinch(pinch(getdata("E_xz", "Ez"), 4, kf));
+E_xz = sqrt(abs(Ex_xz)^2 + abs(Ey_xz)^2 + abs(Ez_xz)^2);
+image(x_xz*1e6, z_xz*1e6, E_xz, "x (um)", "z (um)", "|E|, x-z section through the cell centre" + tag);
+
+y_yz = getdata("E_yz", "y");
+z_yz = getdata("E_yz", "z");
+Ex_yz = pinch(pinch(getdata("E_yz", "Ex"), 4, kf));
+Ey_yz = pinch(pinch(getdata("E_yz", "Ey"), 4, kf));
+Ez_yz = pinch(pinch(getdata("E_yz", "Ez"), 4, kf));
+E_yz = sqrt(abs(Ex_yz)^2 + abs(Ey_yz)^2 + abs(Ez_yz)^2);
+image(y_yz*1e6, z_yz*1e6, E_yz, "y (um)", "z (um)", "|E|, y-z section through the cell centre (RSRR at +y)" + tag);
+
+matlabsave("rsrr_fields.mat", f_THz, R, T, A, f_peak_THz, f_used_THz, f_band_min_THz, f_band_max_THz, x_m, z_m, Kx, Kz, Kmag, xE, zE, Emid, x_xz, z_xz, Ex_xz, Ey_xz, Ez_xz, y_yz, z_yz, Ex_yz, Ey_yz, Ez_yz, Px, Py, wall_t, wall_h, floor_si, rsrr_w, rsrr_h, rsrr_t, rsrr_g, rsrr_arm_w);
+?"Saved rsrr_fields.mat. Next: python plot_rsrr_fields.py rsrr_fields.mat";
