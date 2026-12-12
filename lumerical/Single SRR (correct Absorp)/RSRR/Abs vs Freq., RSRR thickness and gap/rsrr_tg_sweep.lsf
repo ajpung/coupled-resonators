@@ -2,17 +2,20 @@
 # RSRR thickness/gap sweep: absorption vs. RSRR thickness and gap width, 10-50 THz
 # Single-RSRR case: the RSRR on the back wall (+y, x-z plane) only; the LSRR and PSRR are defined but switched off.
 # Same cell, walls, materials, mesh, monitors and E-field polarization (E along y) as the RSRR height/width sweep;
-# periods fixed at 2.3 um. Thickness and gap values, and the fixed outline (2.48 um tall x 1.11 um wide, 0.10 um
-# arms), are those of the LSRR thickness/gap sweep, so the two are directly comparable.
+# periods fixed at 2.3 um. Thickness and gap values are those of the LSRR thickness/gap sweep. The fixed outline is
+# 2.48 um tall x 2.11 um wide (0.10 um arms): the height/width cell with the strongest RSRR band of its own
+# (A = 0.37 at 27.2 THz). The narrow 1.11 um outline of the LSRR thickness/gap sweep has no such band
+# (its own mode is near 34 THz, A ~ 0.12), so this sweep is not one-to-one with the LSRR one.
 #   thickness = gold film thickness (along y, normal to the back wall)
 #   gap       = gap in the bottom arm, cut along x at x = 0; gap = 0 closes the ring
-# Run 0 is t = 0.05 um, g = 0.90 um (the LSRR thickness/gap sweep's reference); then the 15 x 15 grid.
+# Run 0 is t = 0.05 um, g = 0.088 um: the same RSRR as the h = 2.48, w = 2.11 cell of the height/width sweep
+# (check: A ~ 0.37 near 27 THz); then the 15 x 15 grid.
 # Grid order is coarse-first (every other thickness/gap), so a stopped sweep still covers the whole map.
 # Only R and T are recorded. All spectra are saved to rsrr_tg_sweep.mat after every simulated run.
 # Plot afterwards:  python plot_rsrr_sweep.py rsrr_tg_sweep.mat rsrr
 #
 # BEFORE RUNNING: the gold material "Au_Olmon_IR" must already exist in the open project
-# (open rsrr_tg_sweep.fsp from the RSRR height/width folder first).
+# (open rsrr_size_sweep.fsp from the RSRR height/width folder, or rsrr_tg_sweep.fsp here, first).
 # To run on GPU: pick the GPU resource in the toolbar before running.
 # To continue a stopped sweep (crash, restart): reopen Lumerical, set resume_sweep = 1 below and run.
 # Finished runs are skipped. If the main .mat is damaged, copy rsrr_tg_sweep_backup.mat over it first
@@ -37,8 +40,8 @@ lambda_max = c/(f_min_THz*1e12);
 t_min = 0.01e-6;   t_max = 0.15e-6;  Nt = 15;     # RSRR thickness sweep (y, film thickness)
 g_min = 0.00e-6;   g_max = 0.90e-6;  Ng = 15;     # RSRR gap sweep       (x direction, bottom arm)
 
-t_ref = 0.05e-6;                     # reference run: as in the LSRR thickness/gap sweep
-g_ref = 0.90e-6;
+t_ref = 0.05e-6;                     # reference run: the height/width sweep's RSRR (t = 0.05, g = 0.088 um)
+g_ref = 0.088e-6;
 
 resume_sweep = 0;                          # 1 = reload rsrr_tg_sweep.mat and skip the runs already done
 
@@ -71,9 +74,9 @@ lsrr_h     = 2.57e-6;
 lsrr_g     = 0.088e-6;
 lsrr_arm_w = 0.10e-6;
 
-# RSRR: thickness (tt) and gap (gg) are swept; outline as in the LSRR thickness/gap sweep
+# RSRR: thickness (tt) and gap (gg) are swept; fixed wide outline that carries the RSRR's own 25-30 THz band
 rsrr_h     = 2.48e-6;      # height (along z)
-rsrr_w     = 1.11e-6;      # width (along x)
+rsrr_w     = 2.11e-6;      # width (along x); fine mesh is clamped to the cell width (2.11 + 0.3 > Px)
 rsrr_arm_w = lsrr_arm_w;   # arm width
 
 # PSRR (switched off here)
@@ -549,7 +552,7 @@ for (k = 1:NN + 1) {
             ref_T(1:n_points) = T;
             ref_A(1:n_points) = A;
             ref_done = 1;
-            ?"   REFERENCE: peak A = " + num2str(max(A)) + " (compare the LSRR thickness/gap reference run)";
+            ?"   REFERENCE: peak A = " + num2str(max(A)) + " (compare the height/width sweep, h = 2.48, w = 2.11: A ~ 0.37 near 27 THz, 0.69 at 49.2 THz)";
         } else {
             R_all(1:n_points, m) = R;
             T_all(1:n_points, m) = T;

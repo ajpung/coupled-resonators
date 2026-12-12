@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Absorption versus frequency and RSRR thickness / gap, from rsrr_tg_sweep.mat.
 
-  <out>_f_vs_thickness.png   A(f, thickness) at one fixed gap        (default: grid gap closest to 0.90 um)
+  <out>_f_vs_thickness.png   A(f, thickness) at one fixed gap        (default: grid gap closest to the reference run's gap)
   <out>_f_vs_gap.png         A(f, gap)       at one fixed thickness  (default: grid thickness closest to 0.05 um)
 
-Usage:  python plot_rsrr_sweep.py [rsrr_tg_sweep.mat] [out_prefix] [--g 0.90] [--t 0.05] [--max] [--smooth]
+Usage:  python plot_rsrr_sweep.py [rsrr_tg_sweep.mat] [out_prefix] [--g 0.088] [--t 0.05] [--max] [--smooth]
   --g / --t   fixed gap (um) for the thickness plot / fixed thickness (um) for the gap plot
   --max       instead of a slice, show the best absorption over the other dimension at each frequency
   --smooth    interpolate between grid values (display only)
@@ -22,7 +22,7 @@ def load_mat(path):
     """loadmat, falling back to h5py for MATLAB v7.3 (HDF5) files, which Lumerical writes for big data."""
     try:
         return loadmat(path)
-    except (NotImplementedError, ValueError):
+    except Exception:                   # v7.3 (HDF5) file
         import h5py
         out = {}
         with h5py.File(path, "r") as h:
@@ -35,7 +35,7 @@ def load_mat(path):
 ap = argparse.ArgumentParser()
 ap.add_argument("mat", nargs="?", default="rsrr_tg_sweep.mat")
 ap.add_argument("prefix", nargs="?", default="rsrr")
-ap.add_argument("--g", type=float, default=0.90)
+ap.add_argument("--g", type=float, default=None)   # None = the reference gap
 ap.add_argument("--t", type=float, default=0.05)
 ap.add_argument("--max", action="store_true")
 ap.add_argument("--smooth", action="store_true")
@@ -55,6 +55,8 @@ A[:, ~valid] = np.nan
 print(f"{valid.sum()} of {Nt * Ng} grid cells have data")
 
 t_ref, g_ref = float(get("t_ref")) * 1e6, float(get("g_ref")) * 1e6
+if args.g is None:
+    args.g = g_ref
 if int(get("ref_done")) == 1:
     ra = np.asarray(d["ref_A"], dtype=float).squeeze()[order]
     i = int(np.argmax(ra))
