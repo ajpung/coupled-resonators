@@ -43,7 +43,7 @@ g_min = 0.00e-6;   g_max = 0.90e-6;  Ng = 15;     # RSRR gap sweep       (x dire
 t_ref = 0.05e-6;                     # reference run: the height/width sweep's RSRR (t = 0.05, g = 0.088 um)
 g_ref = 0.088e-6;
 
-resume_sweep = 0;                          # 1 = reload rsrr_tg_sweep.mat and skip the runs already done
+resume_sweep = 1;                          # 1 = reload rsrr_tg_sweep.mat and skip the runs already done
 
 include_lsrr = 0;                    # single-RSRR case: RSRR only (LSRR and PSRR kept in the code, switched off)
 include_rsrr = 1;
